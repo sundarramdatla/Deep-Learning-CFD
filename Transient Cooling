@@ -1,0 +1,89 @@
+import tensorflow as tf
+import numpy as np
+import matplotlib.pyplot as plt
+from tensorflow import keras 
+from tensorflow.keras import layers
+
+K = 0.45
+T_amb = 27
+T_0 = 250
+
+
+model = keras.Sequential([
+    layers.Dense(50, activation='tanh'),
+    layers.Dense(50,activation='tanh'),
+    layers.Dense(50, activation='tanh'),
+    layers.Dense(1)
+])
+
+def pde(x,K):
+    with tf.GradientTape() as tape:
+        tape.watch(x)
+        T_pred = model(x)
+    T_x = tape.gradient(T_pred, x)
+    del tape
+    
+    return T_x - K*(T_amb - T_pred)
+
+
+def loss_value(x,K,T_0):
+    res = pde(x,K)
+    loss_pde = tf.reduce_mean(tf.square(res))
+    T_ic_pred = model(tf.constant([[0.0]], dtype=tf.float32))
+    loss_ic = tf.reduce_mean(tf.square(T_0- T_ic_pred))
+
+    return loss_pde + loss_ic
+
+def train_step(model, x,K,T_0,optimizer):
+    with tf.GradientTape() as tape:
+        current_loss = loss_value(x,K,T_0)
+    T_w = tape.gradient(current_loss, model.trainable_variables)
+    optimizer.apply_gradients(zip(T_w, model.trainable_variables))
+
+    return current_loss
+
+
+t_test = np.linspace(0, 10, 100).reshape(-1,1)
+t_test = tf.convert_to_tensor(t_test, dtype = tf.float32)
+
+initial_t_ic = np.array([0.0], dtype = np.float32)
+initial_T_ic = np.array([T_0], dtype = np.float32)
+
+initial_t_ic = tf.convert_to_tensor(initial_t_ic, dtype = tf.float32)
+initial_T_ic = tf.convert_to_tensor(initial_T_ic, dtype = tf.float32)
+
+lr = tf.keras.optimizers.schedules.ExponentialDecay(initial_learning_rate = 1e-3, decay_steps = 1000, decay_rate = 0.9)
+optimizer = tf.keras.optimizers.Adam(learning_rate = lr)
+
+epochs = 15000
+for epoch in range(epochs):
+    current_loss = train_step(model, t_test, K, T_0, optimizer )
+    if epoch % 1000 == 0:
+        print(f"Epoch {epoch}: Loss = {current_loss.numpy()}")
+
+
+
+t_eval = np.linspace(0, 10, 1000, dtype=np.float32).reshape(-1, 1)
+T_pred = model(tf.convert_to_tensor(t_eval), training=False).numpy()
+T_true = T_amb + (T_0 - T_amb) * np.exp(-K * t_eval)
+
+
+error = T_pred - T_true
+rmse = np.sqrt(np.mean(error**2))
+mae = np.mean(np.abs(error))
+max_error = np.max(np.abs(error))
+
+print(f"RMSE: {rmse:.4f} °C")
+print(f"Mean absolute error: {mae:.4f} °C")
+print(f"Maximum absolute error: {max_error:.4f} °C")
+
+plt.figure(figsize=(5, 3))
+plt.plot(t_eval, T_true, "b-", label="Analytical Solution")
+plt.plot(t_eval, T_pred, "r--", label="PINN Solution")
+plt.xlabel("Time")
+plt.ylabel("Temperature (°C)")
+plt.title(f"Newton's Law of Cooling (RMSE: {rmse:.4f} °C)")
+plt.legend()
+plt.tight_layout()
+plt.show()
+
