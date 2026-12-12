@@ -1,4 +1,4 @@
-# Physics-Informed Neural Networks for Differential Equations
+# Physics-Informed Neural Networks for Computational Fluid Dynamics 
 
 By Sundarram Datla
 
